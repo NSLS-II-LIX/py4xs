@@ -51,7 +51,7 @@ def create_linked_files(fn, fnlist):
     """
     ff = h5py.File(fn, 'w')
     for s in fnlist:
-        fs = h5py.File(s, "r")
+        fs = h5py.File(s, "r", swmr=True)
         if len(ff.attrs)==0:
             for an in fs.attrs:
                 ff.attrs[an] = fs.attrs[an]
@@ -434,7 +434,7 @@ class h5exp():
             fh5.attrs['qgrid'] = list(self.qgrid)
         
     def read_detectors(self):
-        with h5py.File(self.fn, "r") as fh5:
+        with h5py.File(self.fn, "r", swmr=True) as fh5:
             dets_attr = fh5.attrs['detectors']
             qgrid = fh5.attrs['qgrid']
             self.detectors = [create_det_from_attrs(attrs) for attrs in json.loads(dets_attr)]  
@@ -592,7 +592,7 @@ class h5xs():
     @contextmanager
     def _read(self):
         if self._depth == 0:
-            self.fh5 = h5py.File(self.fn, "r")
+            self.fh5 = h5py.File(self.fn, "r", swmr=True)
         self._depth += 1
         try:
             yield self.fh5
@@ -618,7 +618,7 @@ class h5xs():
             self.fh5 = None
             self._depth = depth
             if was_open:
-                self.fh5 = h5py.File(self.fn, "r")
+                self.fh5 = h5py.File(self.fn, "r", swmr=True)
         
     @h5_file_access  
     def setup(self, exp_setup=None, sn=None, transField=transmitted_monitor, have_raw_data=True):
@@ -707,6 +707,10 @@ class h5xs():
         return np.asarray(qgrid)
 
     @h5_file_access
+    def has_h5_attr(self, grp, attr_name):
+        return (attr_name in list(self.fh5[grp].attrs.keys()))
+
+    @h5_file_access
     def get_h5_attr(self, grp, attr_name):
         return self.fh5[grp].attrs[attr_name]
 
@@ -714,6 +718,10 @@ class h5xs():
     def set_h5_attr(self, grp, attr_name, value):
         self.fh5[grp].attrs[attr_name] = value
         
+    @h5_file_access(write=True)
+    def del_h5_attr(self, grp, attr_name):
+        del self.fh5[grp].attrs[attr_name] 
+
     @h5_file_access
     def dshape(self, dsname, data_type="data", sn=None):
         if sn is None:
@@ -962,8 +970,9 @@ class h5xs():
                 if frn not in ["average", "sum"]: # this could raise an exception if frn is out of bounds
                     frn = self.verify_frn(sn, frn)
                     d2 = Data2d(dset[tuple(frn)], exp=det.exp_para, dtype=dtype)
-            except:
-                continue
+            except Exception as e:
+                err_callback(e)
+                
             if frn=="average":
                 imgs = da.array(dset)
                 fut = da.average(imgs, axis=tuple(range(len(dset.shape)-2)))
